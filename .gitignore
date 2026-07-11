@@ -1,0 +1,27 @@
+# Node.js
+node_modules/
+dist/
+dms-frontend/dist/
+
+# Java / Gradle
+.gradle/
+build/
+out/
+bin/
+*.class
+*.jar
+*.war
+dms-backend/build/
+dms-backend/.gradle/
+
+# IDE / Editor
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# App Specific (업로드된 도면 파일 등 제외)
+dms-backend/uploads/
