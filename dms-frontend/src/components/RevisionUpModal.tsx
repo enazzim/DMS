@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import axios from 'axios';
+import { createDocumentApi } from '../api/documentApi';
 import type { DocumentResponse } from '../api/documentApi';
 
 interface RevisionUpModalProps {
@@ -9,10 +11,65 @@ interface RevisionUpModalProps {
 }
 
 export const RevisionUpModal: React.FC<RevisionUpModalProps> = ({ isOpen, doc, onClose, onSuccessRevision }) => {
-  const [newRevision, setNewRevision] = useState('V1-2');
+  const [newRevision, setNewRevision] = useState('');
   const [changeReason, setChangeReason] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [stage, setStage] = useState<'DEVELOPMENT' | 'MASS_PRODUCTION'>('DEVELOPMENT');
+  const [partNumber, setPartNumber] = useState('');
+
+  useEffect(() => {
+    if (doc) {
+      // 1. 기존 도면 정보 및 격상 초기값 판별 (결재 상태인 DRAFT/ACTIVE와 무관하게 도면의 정식 명칭 기준 분류)
+      const isCurrentMass = (doc.revision || '').startsWith('양산') || (doc.title || '').includes('[양산확정]');
+      const isCurrentDev = !isCurrentMass;
+      
+      // 2. 초기 개정 단계 지정 (기존 도면이 양산이면 신규 개정도 양산이 디폴트)
+      setStage(isCurrentMass ? 'MASS_PRODUCTION' : 'DEVELOPMENT');
+
+      const cleanRev = doc.revision.replace('개발', '').replace('양산', '').trim();
+
+      // 사내 품번 초기화 지정 (시제품 미발급인 경우 빈 칸으로 대기시켜 양산 시 필수 입력을 돕는다)
+      const rawPartNum = doc.partNumber || '';
+      const isUnissued = rawPartNum.includes('미발급') || rawPartNum.includes('시제품') || rawPartNum.trim() === '';
+      setPartNumber(isUnissued ? '' : rawPartNum);
+      
+      // 3. 기존 도면이 개발도면인데 초기 개정 단계가 양산(MASS_PRODUCTION)인 경우 ➔ 'V1'으로 메이저 격상 추천
+      // (단, 기존 도면이 이미 양산도면인 상태에서 개정 시에는 마이너 업그레이드를 추천하므로 아래 4번 분기로 유도)
+      const isTargetMass = isCurrentMass; // 현재 도면이 양산이면 목표 단계도 양산
+      if (isCurrentDev && isTargetMass) {
+        setNewRevision('V1');
+      } 
+      // 4. 기존 도면이 양산도면인 경우 ➔ 마이너 버전 업그레이드 추천 (예: V1 ➔ V1-1, V1-1 ➔ V1-2)
+      else if (isCurrentMass) {
+        if (cleanRev.includes('-')) {
+          const parts = cleanRev.split('-');
+          const base = parts[0];
+          const minorStr = parts[1];
+          const minorNum = parseInt(minorStr, 10);
+          if (!isNaN(minorNum)) {
+            setNewRevision(`${base}-${minorNum + 1}`);
+            return;
+          }
+        }
+        setNewRevision(`${cleanRev}-1`);
+      } 
+      // 5. 그 외 일반 개정 상황 (개발 ➔ 개발 개정 등)
+      else {
+        if (cleanRev.includes('-')) {
+          const parts = cleanRev.split('-');
+          const base = parts[0];
+          const minorStr = parts[1];
+          const minorNum = parseInt(minorStr, 10);
+          if (!isNaN(minorNum)) {
+            setNewRevision(`${base}-${minorNum + 1}`);
+            return;
+          }
+        }
+        setNewRevision(`${cleanRev}-1`);
+      }
+    }
+  }, [doc, isOpen]);
 
   if (!isOpen || !doc) return null;
 
@@ -56,7 +113,7 @@ export const RevisionUpModal: React.FC<RevisionUpModalProps> = ({ isOpen, doc, o
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!changeReason.trim()) {
@@ -64,22 +121,68 @@ export const RevisionUpModal: React.FC<RevisionUpModalProps> = ({ isOpen, doc, o
       return;
     }
 
-    if (!selectedFile) {
-      alert('신규 개정 도면 파일(.pdf, .dwg)을 먼저 드래그앤드롭하여 선택해 주세요!');
+    const isCurrentDev = (doc.revision || '').startsWith('개발') || (doc.title || '').includes('[개발/시제품]');
+    const isNewMass = stage === 'MASS_PRODUCTION';
+    const isTransitionFromDevToMass = isCurrentDev && isNewMass;
+
+    if (isNewMass && (!partNumber || partNumber.trim() === '' || partNumber.includes('미발급') || partNumber.includes('시제품'))) {
+      alert('양산 확정 시에는 반드시 올바른 사내 품번(Part Number)을 필수 기입해야 합니다!');
       return;
     }
 
-    const updatedDoc: DocumentResponse = {
-      ...doc,
-      version: doc.version + 1,
-      revision: newRevision,
-      title: `${doc.title.replace(/\(개정:.*?\)/, '')} (개정: ${newRevision})`,
-      updatedAt: new Date().toISOString()
+    if (!selectedFile && !isTransitionFromDevToMass) {
+      alert('동일 단계 내의 개정 차수 변경 시에는 신규 개정 도면 파일(.pdf, .dwg)을 반드시 업로드해야 합니다!');
+      return;
+    }
+
+    const isMassProd = stage === 'MASS_PRODUCTION';
+
+    let formattedRevision = newRevision.trim();
+    if (!formattedRevision.startsWith('개발') && !formattedRevision.startsWith('양산')) {
+      formattedRevision = (isMassProd ? '양산' : '개발') + formattedRevision;
+    }
+
+    const cleanTitle = doc.title.replace(/^\[.*?\]\s*/, '').replace(/\(개정:.*?\)/, '');
+    const formattedTitle = (isMassProd ? '[양산확정] ' : '[개발/시제품] ') + cleanTitle;
+
+    const payload = {
+      docNumber: doc.docNumber,
+      title: formattedTitle,
+      docType: doc.docType,
+      authorId: 1,
+      partNumber: partNumber.trim(),
+      partName: doc.partName,
+      revision: formattedRevision,
+      cadType: doc.cadType,
+      scale: doc.scale,
+      bomList: doc.bomList || [],
+      changeReason: changeReason
     };
 
-    alert(`[도면 개정 완료] 도면 [${doc.docNumber}] 이 ${doc.revision} ➔ ${newRevision} 차수로 성공적으로 개정 등록되었습니다!\n(첨부 파일: ${selectedFile.name})\n구버전(${doc.revision})은 이력 보관함으로 자동 보존됩니다.`);
-    onSuccessRevision(updatedDoc);
-    onClose();
+    try {
+      const res = await createDocumentApi(payload);
+      const docId = doc.documentId;
+
+      // 💡 파일이 선택된 경우에만 업로드 API 호출 (파일 미업로드 시 이전 도면 파일이 스마트 상속됨)
+      if (selectedFile) {
+        const formData = new FormData();
+        formData.append('file', selectedFile);
+        await axios.post(`/api/v1/documents/${docId}/upload`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+      }
+
+      alert(`[도면 개정 완료] 도면 [${doc.docNumber}] 이 ${formattedRevision} 차수로 개정되었습니다!\n${selectedFile ? '(신규 파일 등록 완료)' : '(이전 버전의 도면 파일이 상속 연계됨)'}`);
+      onSuccessRevision({
+        ...res,
+        version: res.version,
+        revision: formattedRevision
+      });
+      onClose();
+    } catch (err) {
+      console.error(err);
+      alert('개정 등록 중 서버 오류가 발생했습니다.');
+    }
   };
 
   return (
@@ -99,11 +202,82 @@ export const RevisionUpModal: React.FC<RevisionUpModalProps> = ({ isOpen, doc, o
         </div>
 
         <form onSubmit={handleSubmit} style={{ padding: '24px' }}>
-          {/* 이전 차수 vs 신규 차수 정보 */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', backgroundColor: '#f8fafc', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '20px' }}>
+          {/* 도면 라이프사이클 단계 선택 */}
+          <div style={{ marginBottom: '20px' }}>
+            <label style={{ fontSize: '13px', fontWeight: '700', color: '#334155', display: 'block', marginBottom: '8px' }}>
+              ⚙️ 개정 도면 라이프사이클 단계 *
+            </label>
+            <div style={{ display: 'flex', gap: '16px' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13.5px', cursor: 'pointer', fontWeight: stage === 'DEVELOPMENT' ? '700' : '400', color: stage === 'DEVELOPMENT' ? '#2563eb' : '#475569' }}>
+                <input
+                  type="radio"
+                  name="modal-stage"
+                  value="DEVELOPMENT"
+                  checked={stage === 'DEVELOPMENT'}
+                  onChange={() => {
+                    setStage('DEVELOPMENT');
+                    const cleanRev = doc.revision.replace('개발', '').replace('양산', '').trim();
+                    if (!cleanRev.includes('-')) {
+                      setNewRevision(`${cleanRev}-1`);
+                    } else {
+                      const parts = cleanRev.split('-');
+                      const base = parts[0];
+                      const minorStr = parts[1];
+                      const minorNum = parseInt(minorStr, 10);
+                      if (!isNaN(minorNum)) {
+                        setNewRevision(`${base}-${minorNum + 1}`);
+                      }
+                    }
+                  }}
+                  style={{ cursor: 'pointer' }}
+                />
+                🧪 [개발] 시제품 개발 도면 (DEVELOPMENT)
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13.5px', cursor: 'pointer', fontWeight: stage === 'MASS_PRODUCTION' ? '700' : '400', color: stage === 'MASS_PRODUCTION' ? '#059669' : '#475569' }}>
+                <input
+                  type="radio"
+                  name="modal-stage"
+                  value="MASS_PRODUCTION"
+                  checked={stage === 'MASS_PRODUCTION'}
+                  onChange={() => {
+                    setStage('MASS_PRODUCTION');
+                    const isCurrentMass = (doc.revision || '').startsWith('양산') || (doc.title || '').includes('[양산확정]');
+                    const cleanRev = doc.revision.replace('개발', '').replace('양산', '').trim();
+                    
+                    if (isCurrentMass) {
+                      // 기존 도면이 이미 양산도면이면 마이너 업그레이드 적용 (V1 ➔ V1-1, V1-1 ➔ V1-2)
+                      if (cleanRev.includes('-')) {
+                        const parts = cleanRev.split('-');
+                        const base = parts[0];
+                        const minorStr = parts[1];
+                        const minorNum = parseInt(minorStr, 10);
+                        if (!isNaN(minorNum)) {
+                          setNewRevision(`${base}-${minorNum + 1}`);
+                        }
+                      } else {
+                        setNewRevision(`${cleanRev}-1`);
+                      }
+                    } else {
+                      // 개발 ➔ 양산 최초 격상 시에는 메이저 격상 추천 (V1)
+                      const base = cleanRev.split('-')[0];
+                      setNewRevision(base);
+                    }
+                  }}
+                  style={{ cursor: 'pointer' }}
+                />
+                📦 [양산] 양산 확정 도면 (MASS_PRODUCTION)
+              </label>
+            </div>
+          </div>
+
+          {/* 이전 차수 vs 신규 차수 vs 사내 품번 정보 */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr', gap: '16px', backgroundColor: '#f8fafc', padding: '16px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '20px' }}>
             <div>
               <label style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', display: 'block' }}>기존 도면 차수</label>
-              <div style={{ fontSize: '16px', fontWeight: '700', color: '#64748b', marginTop: '4px' }}>{doc.revision} (구버전 이력보관)</div>
+              <div style={{ fontSize: '14px', fontWeight: '700', color: '#64748b', marginTop: '4px' }}>{doc.revision}</div>
+              
+              <label style={{ fontSize: '11px', color: '#64748b', fontWeight: '600', display: 'block', marginTop: '8px' }}>기존 사내 품번</label>
+              <div style={{ fontSize: '13px', fontWeight: '700', color: '#64748b', marginTop: '2px' }}>{doc.partNumber || '미발급'}</div>
             </div>
             <div>
               <label style={{ fontSize: '12px', color: '#2563eb', fontWeight: '600', display: 'block' }}>신규 개정 차수 *</label>
@@ -112,7 +286,32 @@ export const RevisionUpModal: React.FC<RevisionUpModalProps> = ({ isOpen, doc, o
                 required
                 value={newRevision}
                 onChange={(e) => setNewRevision(e.target.value)}
-                style={{ width: '100%', padding: '8px 12px', border: '2px solid #2563eb', borderRadius: '6px', fontSize: '15px', fontWeight: '700', color: '#2563eb', outline: 'none', marginTop: '4px', boxSizing: 'border-box' }}
+                style={{ width: '100%', padding: '8px 12px', border: '2px solid #2563eb', borderRadius: '6px', fontSize: '14px', fontWeight: '700', color: '#2563eb', outline: 'none', marginTop: '4px', boxSizing: 'border-box' }}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', color: stage === 'MASS_PRODUCTION' ? '#059669' : '#475569', fontWeight: '600', display: 'block' }}>
+                사내 품번 (Part Number) {stage === 'MASS_PRODUCTION' ? '*' : ''}
+              </label>
+              <input
+                type="text"
+                required={stage === 'MASS_PRODUCTION'}
+                placeholder={stage === 'MASS_PRODUCTION' ? '예: SM-MAT-101' : '미발급 (시제품 샘플)'}
+                value={partNumber}
+                onChange={(e) => setPartNumber(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '8px 12px',
+                  border: stage === 'MASS_PRODUCTION' ? '2px solid #059669' : '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  fontSize: '14px',
+                  fontWeight: '700',
+                  color: stage === 'MASS_PRODUCTION' ? '#059669' : '#334155',
+                  outline: 'none',
+                  marginTop: '4px',
+                  boxSizing: 'border-box',
+                  backgroundColor: stage === 'MASS_PRODUCTION' ? '#ffffff' : '#f1f5f9'
+                }}
               />
             </div>
           </div>
@@ -133,6 +332,24 @@ export const RevisionUpModal: React.FC<RevisionUpModalProps> = ({ isOpen, doc, o
           </div>
 
           {/* 신규 개정 도면 파일 드래그 앤 드롭 구역 (시스템 일괄 업로드 규격) */}
+          {(() => {
+            const isCurrentDev = (doc.revision || '').startsWith('개발') || (doc.title || '').includes('[개발/시제품]');
+            const isNewMass = stage === 'MASS_PRODUCTION';
+            const isTransitionFromDevToMass = isCurrentDev && isNewMass;
+
+            return (
+              <div style={{ marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label style={{ fontSize: '13px', fontWeight: '700', color: '#334155' }}>
+                  📁 신규 개정 도면 파일 첨부 {isTransitionFromDevToMass ? '(선택사항)' : '*(필수)'}
+                </label>
+                <span style={{ fontSize: '11.5px', color: isTransitionFromDevToMass ? '#059669' : '#e11d48', fontWeight: '600' }}>
+                  {isTransitionFromDevToMass 
+                    ? '💡 개발에서 양산 격상 시에는 이전 파일이 자동 상속됩니다.' 
+                    : '⚠️ 개정 차수 변경 시에는 신규 파일을 필수로 등록해야 합니다.'}
+                </span>
+              </div>
+            );
+          })()}
           <div
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}

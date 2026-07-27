@@ -8,7 +8,9 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "document_audit_logs", indexes = {
-    @Index(name = "idx_audit_document_id", columnList = "document_id")
+    @Index(name = "idx_audit_document_id", columnList = "document_id"),
+    @Index(name = "idx_audit_doc_created", columnList = "document_id, created_at DESC"),
+    @Index(name = "idx_audit_file_uuid", columnList = "stored_file_uuid")
 })
 @Getter
 @Setter
@@ -33,6 +35,12 @@ public class DocumentAuditLog {
 
     @Column(name = "client_ip", length = 45)
     private String clientIp;
+
+    @Column(name = "original_file_name", length = 255)
+    private String originalFileName;
+
+    @Column(name = "stored_file_uuid", length = 50)
+    private String storedFileUuid;
 
     @Column(name = "reason", length = 500)
     private String reason;

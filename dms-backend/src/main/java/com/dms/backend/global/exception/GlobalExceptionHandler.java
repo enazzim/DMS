@@ -43,8 +43,9 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGeneralException(Exception e) {
         log.error("Unhandled Exception: ", e);
+        String detailedMsg = ErrorCode.INTERNAL_SERVER_ERROR.getMessage() + " [" + e.getClass().getSimpleName() + ": " + e.getMessage() + "]";
         return ResponseEntity
                 .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(ApiResponse.error(ErrorCode.INTERNAL_SERVER_ERROR.getCode(), ErrorCode.INTERNAL_SERVER_ERROR.getMessage()));
+                .body(ApiResponse.error(ErrorCode.INTERNAL_SERVER_ERROR.getCode(), detailedMsg));
     }
 }

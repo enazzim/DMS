@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { createDocumentApi, getDocumentApi } from '../api/documentApi';
-import type { DocumentCreateRequest, DrawingBomDto } from '../api/documentApi';
+import { createDocumentApi, getDocumentApi, getDocumentLogsApi, getAllDocumentsApi } from '../api/documentApi';
+import type { DocumentCreateRequest, DrawingBomDto, DocumentResponse } from '../api/documentApi';
 import { SmartManagerBomModal } from './SmartManagerBomModal';
 
 interface DrawingUploadFormProps {
@@ -47,22 +47,112 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
   // 실시간 동적 백엔드 DB 연동 미니 테이블 레코드 목록
   const [recentDocs, setRecentDocs] = useState<MiniDocRecord[]>([]);
 
+  // 전체 도면 목록 (BOM 하위 도면 연동 드롭다운용)
+  const [allDocs, setAllDocs] = useState<DocumentResponse[]>([]);
+
+  // 각 행별 검색 필터어 상태
+  const [bomSearchTexts, setBomSearchTexts] = useState<{[key: number]: string}>({});
+  // 각 행별 드롭다운 오픈 여부 상태
+  const [bomDropdownOpen, setBomDropdownOpen] = useState<{[key: number]: boolean}>({});
+
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [changeReason, setChangeReason] = useState('');
+
+  const handleStageChange = async (targetStage: 'DEVELOPMENT' | 'MASS_PRODUCTION') => {
+    setStage(targetStage);
+    
+    if (targetStage === 'DEVELOPMENT') {
+      if (editDocumentId) {
+        try {
+          const logs = await getDocumentLogsApi(editDocumentId);
+          let latestDevRev = null;
+          for (const logItem of logs) {
+            const reason = logItem.reason;
+            if (reason && reason.includes('[개발V')) {
+              const startIdx = reason.indexOf('[개발V');
+              const endIdx = reason.indexOf(']', startIdx);
+              if (endIdx !== -1) {
+                latestDevRev = reason.substring(startIdx + 1, endIdx);
+                break;
+              }
+            }
+          }
+          
+          if (latestDevRev) {
+            const cleanLatest = latestDevRev.replace('개발', '').trim();
+            if (cleanLatest.includes('-')) {
+              const parts = cleanLatest.split('-');
+              const minorNum = parseInt(parts[1], 10);
+              if (!isNaN(minorNum)) {
+                setRevision(`${parts[0]}-${minorNum + 1}`);
+                return;
+              }
+            }
+            setRevision(`${cleanLatest}-1`);
+          } else {
+            setRevision('V1-1');
+          }
+        } catch (err) {
+          setRevision('V1-1');
+        }
+      } else {
+        setRevision('V1-1');
+      }
+    } else {
+      if (editDocumentId) {
+        try {
+          const logs = await getDocumentLogsApi(editDocumentId);
+          let latestMassRev = null;
+          for (const logItem of logs) {
+            const reason = logItem.reason;
+            if (reason && reason.includes('[양산V')) {
+              const startIdx = reason.indexOf('[양산V');
+              const endIdx = reason.indexOf(']', startIdx);
+              if (endIdx !== -1) {
+                latestMassRev = reason.substring(startIdx + 1, endIdx);
+                break;
+              }
+            }
+          }
+          
+          if (latestMassRev) {
+            const cleanLatest = latestMassRev.replace('양산', '').trim();
+            if (cleanLatest.includes('-')) {
+              const parts = cleanLatest.split('-');
+              const minorNum = parseInt(parts[1], 10);
+              if (!isNaN(minorNum)) {
+                setRevision(`${parts[0]}-${minorNum + 1}`);
+                return;
+              }
+            }
+            setRevision(`${cleanLatest}-1`);
+          } else {
+            setRevision('V1');
+          }
+        } catch (err) {
+          setRevision('V1');
+        }
+      } else {
+        setRevision('V1');
+      }
+    }
+  };
 
   // 🔄 페이지 마운트/리렌더링 시 백엔드 DB에서 최신 정상 도면 목록 동적 Fetch!
   const fetchRecentDocuments = async () => {
     try {
       const response = await axios.get('/api/v1/documents');
       const docs = response.data?.data || response.data || [];
-      if (Array.isArray(docs) && docs.length > 0) {
-        const mapped: MiniDocRecord[] = docs.map((d: any) => ({
+      if (Array.isArray(docs)) {
+        const activeDocs = docs.filter((d: any) => !d.isDeleted);
+        const mapped: MiniDocRecord[] = activeDocs.map((d: any) => ({
           documentId: d.documentId || d.id,
           docNumber: d.docNumber,
           title: d.title,
-          stage: d.lifecycleStatus === 'MASS_PRODUCTION' ? 'MASS_PRODUCTION' : 'DEVELOPMENT',
+          stage: d.lifecycleStatus === 'ACTIVE' || d.lifecycleStatus === 'MASS_PRODUCTION' ? 'MASS_PRODUCTION' : 'DEVELOPMENT',
           revision: d.revision || 'V1-1',
-          fileName: `${d.docNumber}.pdf`,
+          fileName: d.fileName || `${d.docNumber}.pdf`,
           createdAt: d.createdAt ? new Date(d.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '방금 전'
         }));
         setRecentDocs(mapped.slice(0, 5));
@@ -94,9 +184,19 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
     ]);
   };
 
+  const fetchAllDocuments = async () => {
+    try {
+      const docs = await getAllDocumentsApi();
+      setAllDocs(docs.filter(d => !d.isDeleted && d.documentId !== editDocumentId));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   useEffect(() => {
     fetchRecentDocuments();
-  }, []);
+    fetchAllDocuments();
+  }, [editDocumentId]);
 
   // editDocumentId가 들어오면 기존 데이터로 폼에 자동 로딩 (Pre-fill)
   useEffect(() => {
@@ -107,7 +207,7 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
           const doc = await getDocumentApi(editDocumentId);
           setDocNumber(doc.docNumber);
           setTitle(doc.title.replace(/^\[(개발\/시제품|양산확정)\]\s*/, ''));
-          setStage(doc.lifecycleStatus === 'MASS_PRODUCTION' ? 'MASS_PRODUCTION' : 'DEVELOPMENT');
+          setStage(doc.lifecycleStatus === 'ACTIVE' || doc.lifecycleStatus === 'MASS_PRODUCTION' ? 'MASS_PRODUCTION' : 'DEVELOPMENT');
           setDocType(doc.docType as any);
           setPartNumber(doc.partNumber || '');
           setRevision(doc.revision || 'V1-1');
@@ -133,12 +233,21 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
     }
   }, [editDocumentId]);
 
-  const MAX_FILE_SIZE_MB = 500;
+  const MAX_FILE_SIZE_MB = 200;
   const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 
   const validateAndSetFile = (file: File) => {
+    const forbiddenExtensions = ['.exe', '.bat', '.cmd', '.sh', '.msi', '.com', '.vbs', '.scr', '.js'];
+    const fileName = file.name.toLowerCase();
+    const hasForbiddenExt = forbiddenExtensions.some(ext => fileName.endsWith(ext));
+    if (hasForbiddenExt) {
+      alert("보안 정책에 따라 실행 파일(.exe, .bat, .cmd, .sh 등)은 첨부할 수 없습니다.");
+      setSelectedFile(null);
+      return;
+    }
+
     if (file.size > MAX_FILE_SIZE_BYTES) {
-      alert(`[경고] 첨부 도면 용량이 500MB를 초과합니다. (현재 선택 파일: ${(file.size / (1024 * 1024)).toFixed(1)} MB)\n500MB 이하의 CAD/PDF 파일만 업로드 가능합니다.`);
+      alert(`[경고] 첨부 도면 용량이 200MB를 초과합니다. (현재 선택 파일: ${(file.size / (1024 * 1024)).toFixed(1)} MB)\n200MB 이하의 파일만 업로드 가능합니다.`);
       setSelectedFile(null);
       return;
     }
@@ -192,17 +301,75 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
     setBomList(bomList.filter((_, i) => i !== index));
   };
 
+  const handleBomTypeChange = (index: number, type: 'DRAWING' | 'MATERIAL') => {
+    const newBomList = [...bomList];
+    if (type === 'DRAWING') {
+      newBomList[index] = {
+        ...newBomList[index],
+        externalItemId: 'LINK',
+        itemSource: 'DMS',
+        childDocumentId: undefined,
+        itemCode: '',
+        itemName: '',
+      };
+    } else {
+      newBomList[index] = {
+        ...newBomList[index],
+        externalItemId: '',
+        itemSource: 'SmartManager',
+        childDocumentId: undefined,
+        itemCode: '',
+        itemName: '',
+      };
+    }
+    setBomList(newBomList);
+  };
+
+  const handleBomChildDocChange = (index: number, docId: number | null) => {
+    const newBomList = [...bomList];
+    if (docId === null) {
+      newBomList[index] = {
+        ...newBomList[index],
+        childDocumentId: undefined,
+        childDocNumber: undefined,
+        childTitle: undefined
+      };
+    } else {
+      const foundDoc = allDocs.find(d => d.documentId === docId);
+      if (foundDoc) {
+        const isDrawingType = newBomList[index].externalItemId === 'LINK' || newBomList[index].childDocumentId !== undefined;
+        newBomList[index] = {
+          ...newBomList[index],
+          childDocumentId: foundDoc.documentId,
+          childDocNumber: foundDoc.docNumber,
+          childTitle: foundDoc.title,
+          ...(isDrawingType ? {
+            itemCode: foundDoc.docNumber,
+            itemName: foundDoc.title,
+            itemSource: 'DMS'
+          } : {})
+        };
+      }
+    }
+    setBomList(newBomList);
+  };
+
   const handleBomChange = (index: number, field: keyof DrawingBomDto, value: any) => {
     const newBomList = [...bomList];
     newBomList[index] = { ...newBomList[index], [field]: value };
     setBomList(newBomList);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleInstantSubmit = async (e: React.MouseEvent) => {
     e.preventDefault();
 
     if (!selectedFile && !editDocumentId) {
       alert('도면 파일(CAD, PDF, DWG)을 먼저 선택해 주세요!');
+      return;
+    }
+
+    if (editDocumentId && !changeReason.trim()) {
+      alert('도면 수정 사유를 반드시 입력해 주세요!');
       return;
     }
 
@@ -222,7 +389,80 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
       revision,
       cadType,
       scale,
-      bomList
+      bomList,
+      changeReason: editDocumentId ? changeReason : undefined
+    };
+
+    try {
+      // 1단계: 백엔드 문서 정보 저장
+      const response: any = await createDocumentApi(payload);
+      const docId = editDocumentId || response?.documentId || response?.id || Math.floor(Math.random() * 1000) + 10;
+      
+      setUploadProgress(40);
+
+      // 2단계: 파일 업로드
+      if (selectedFile) {
+        const formData = new FormData();
+        formData.append('file', selectedFile);
+
+        try {
+          await axios.post(`/api/v1/documents/${docId}/upload`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            onUploadProgress: (progressEvent) => {
+              if (progressEvent.total) {
+                const percent = Math.round((progressEvent.loaded * 50) / progressEvent.total) + 40;
+                setUploadProgress(percent);
+              }
+            }
+          });
+        } catch (uploadErr) {
+          console.warn('백엔드 물리 저장소 파일 업로드 전송:', uploadErr);
+        }
+      }
+
+      setUploadProgress(100);
+
+      // 3단계: 즉시 결재선 지정 & 상신 메뉴로 리다이렉트
+      window.history.pushState(null, '', `/approval/submit?docId=${docId}`);
+      window.dispatchEvent(new Event('popstate'));
+    } catch (err: any) {
+      setMessage(`[오류] 즉시 결재 상신 저장 실패: ${err.response?.data?.message || err.message || '백엔드 서버 연결 상태를 확인해 주세요.'}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!selectedFile && !editDocumentId) {
+      alert('도면 파일(CAD, PDF, DWG)을 먼저 선택해 주세요!');
+      return;
+    }
+
+    if (editDocumentId && !changeReason.trim()) {
+      alert('도면 수정 사유를 반드시 입력해 주세요!');
+      return;
+    }
+
+    setLoading(true);
+    setMessage(null);
+    setUploadProgress(10);
+
+    const fullTitle = `${stage === 'DEVELOPMENT' ? '[개발/시제품] ' : '[양산확정] '}${title}`;
+
+    const payload: DocumentCreateRequest = {
+      docNumber,
+      title: fullTitle,
+      docType,
+      authorId: 1,
+      partNumber: partNumber.trim() || undefined,
+      partName: partName.trim() || title,
+      revision,
+      cadType,
+      scale,
+      bomList,
+      changeReason: editDocumentId ? changeReason : undefined
     };
 
     try {
@@ -302,6 +542,7 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
         isOpen={isBomModalOpen}
         onClose={() => setIsBomModalOpen(false)}
         onSelectItems={handleImportSmartManagerBoms}
+        allDocs={allDocs}
       />
 
       <div style={{ borderBottom: '2px solid #2563eb', paddingBottom: '12px', marginBottom: '24px' }}>
@@ -338,7 +579,7 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
                 name="stage"
                 value="DEVELOPMENT"
                 checked={stage === 'DEVELOPMENT'}
-                onChange={() => { setStage('DEVELOPMENT'); setRevision('V1-1'); }}
+                onChange={() => handleStageChange('DEVELOPMENT')}
               />
               🧪 [개발품] 시제품 샘플 도면 (품질/관리 전용 - 품번 미발급)
             </label>
@@ -349,7 +590,7 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
                 name="stage"
                 value="MASS_PRODUCTION"
                 checked={stage === 'MASS_PRODUCTION'}
-                onChange={() => { setStage('MASS_PRODUCTION'); setRevision('V1'); }}
+                onChange={() => handleStageChange('MASS_PRODUCTION')}
               />
               🏭 [양산품] 양산 확정 도면 (SmartManager 기준정보 품번 등록 필수)
             </label>
@@ -441,7 +682,7 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
           
           <div>
             <label style={labelStyle}>
-              사내 품번 (Part No) {stage === 'MASS_PRODUCTION' ? <span style={{ color: '#dc2626' }}>* (양산 필수)</span> : <span style={{ color: '#64748b', fontWeight: '400' }}>(개발시 선택)</span>}
+              사내 품번 (Part No) {stage === 'MASS_PRODUCTION' ? <span style={{ color: '#dc2626' }}>* (양산 확정 필수)</span> : <span style={{ color: '#64748b', fontWeight: '400' }}>(시제품 단계 - 공란 가능)</span>}
             </label>
             <input
               type="text"
@@ -470,12 +711,12 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
           </div>
         </div>
 
-        {/* 4. SmartManager 외부 BOM 자재 목록 */}
+        {/* 4. 도면 계층 BOM 구성 명세 */}
         <div style={{ marginTop: '28px', marginBottom: '24px', backgroundColor: '#f8fafc', padding: '20px', borderRadius: '12px', border: '1px solid #f1f5f9' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
             <div>
-              <h3 style={{ fontSize: '15px', fontWeight: '700', color: '#0f172a', margin: 0 }}>SmartManager 외부 BOM 자재 명세</h3>
-              <p style={{ fontSize: '12px', color: '#64748b', margin: '2px 0 0 0' }}>시제품 샘플 소요 자재 및 자재 식별자를 등록합니다.</p>
+              <h3 style={{ fontSize: '15px', fontWeight: '700', color: '#0f172a', margin: 0 }}>도면 계층(Drawing BOM) 구성 명세</h3>
+              <p style={{ fontSize: '12px', color: '#64748b', margin: '2px 0 0 0' }}>상위 조립 도면 하위에 물려 관리할 하위 공정품/부품 도면 및 원자재 항목들을 등록합니다.</p>
             </div>
             
             <div style={{ display: 'flex', gap: '10px' }}>
@@ -484,7 +725,7 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
                 onClick={() => setIsBomModalOpen(true)}
                 style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', padding: '8px 14px', borderRadius: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: '600' }}
               >
-                🔗 SmartManager BOM 자재 가져오기
+                🔗 SmartManager BOM 가져오기
               </button>
               <button
                 type="button"
@@ -496,88 +737,170 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
             </div>
           </div>
 
-          <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, borderRadius: '8px', overflow: 'hidden', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '13px' }}>
+          <table style={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '13px' }}>
             <thead>
               <tr style={{ backgroundColor: '#f1f5f9', color: '#334155', textAlign: 'left', fontWeight: '600' }}>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid #cbd5e1' }}>외부 시스템</th>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid #cbd5e1' }}>외부 Item ID</th>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid #cbd5e1' }}>자재 코드 *</th>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid #cbd5e1' }}>자재명 *</th>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid #cbd5e1', width: '90px' }}>수량</th>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid #cbd5e1', width: '70px' }}>단위</th>
+                <th style={{ padding: '10px 12px', borderBottom: '1px solid #cbd5e1', width: '130px' }}>BOM 성격</th>
+                <th style={{ padding: '10px 12px', borderBottom: '1px solid #cbd5e1', width: '220px' }}>하위/사양 도면 매핑</th>
+                <th style={{ padding: '10px 12px', borderBottom: '1px solid #cbd5e1' }}>자재/도면 코드 *</th>
+                <th style={{ padding: '10px 12px', borderBottom: '1px solid #cbd5e1' }}>자재/도면명 *</th>
                 <th style={{ padding: '10px 12px', borderBottom: '1px solid #cbd5e1', width: '50px', textAlign: 'center' }}>삭제</th>
               </tr>
             </thead>
             <tbody>
               {bomList.length > 0 ? (
-                bomList.map((bom, index) => (
-                  <tr key={index} style={{ borderBottom: index === bomList.length - 1 ? 'none' : '1px solid #e2e8f0' }}>
-                    <td style={{ padding: '6px 8px' }}>
-                      <input
-                        type="text"
-                        value={bom.itemSource || ''}
-                        placeholder="SmartManager"
-                        onChange={(e) => handleBomChange(index, 'itemSource', e.target.value)}
-                        style={inputStyle}
-                      />
-                    </td>
-                    <td style={{ padding: '6px 8px' }}>
-                      <input
-                        type="text"
-                        value={bom.externalItemId || ''}
-                        placeholder="SM-MAT-101"
-                        onChange={(e) => handleBomChange(index, 'externalItemId', e.target.value)}
-                        style={inputStyle}
-                      />
-                    </td>
-                    <td style={{ padding: '6px 8px' }}>
-                      <input
-                        type="text"
-                        required
-                        value={bom.itemCode}
-                        onChange={(e) => handleBomChange(index, 'itemCode', e.target.value)}
-                        style={inputStyle}
-                      />
-                    </td>
-                    <td style={{ padding: '6px 8px' }}>
-                      <input
-                        type="text"
-                        required
-                        value={bom.itemName}
-                        onChange={(e) => handleBomChange(index, 'itemName', e.target.value)}
-                        style={inputStyle}
-                      />
-                    </td>
-                    <td style={{ padding: '6px 8px' }}>
-                      <input
-                        type="number"
-                        step="0.01"
-                        required
-                        value={bom.quantity}
-                        onChange={(e) => handleBomChange(index, 'quantity', parseFloat(e.target.value) || 0)}
-                        style={inputStyle}
-                      />
-                    </td>
-                    <td style={{ padding: '6px 8px' }}>
-                      <input
-                        type="text"
-                        required
-                        value={bom.unit}
-                        onChange={(e) => handleBomChange(index, 'unit', e.target.value)}
-                        style={inputStyle}
-                      />
-                    </td>
-                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveBomRow(index)}
-                        style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
-                      >
-                        ✕
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                bomList.map((bom, index) => {
+                  const isDrawing = bom.externalItemId === 'LINK' || bom.childDocumentId !== undefined;
+                  return (
+                    <tr key={index} style={{ borderBottom: index === bomList.length - 1 ? 'none' : '1px solid #e2e8f0' }}>
+                      <td style={{ padding: '6px 8px' }}>
+                        <select
+                          value={isDrawing ? 'DRAWING' : 'MATERIAL'}
+                          onChange={(e) => handleBomTypeChange(index, e.target.value as any)}
+                          style={{ ...inputStyle, cursor: 'pointer' }}
+                        >
+                          <option value="MATERIAL">자재(원자재)</option>
+                          <option value="DRAWING">도면(공정품)</option>
+                        </select>
+                      </td>
+                      <td style={{ padding: '6px 8px', position: 'relative' }}>
+                        <input
+                          type="text"
+                          placeholder={isDrawing ? "🔍 검색(도면번호/명칭)" : "🔍 사양도면 검색 (선택)"}
+                          value={
+                            bomDropdownOpen[index]
+                              ? (bomSearchTexts[index] !== undefined ? bomSearchTexts[index] : '')
+                              : (bom.childDocNumber
+                                  ? `${bom.childDocNumber} (${bom.childTitle?.replace(/^\[.*?\]\s*/, '') || ''})`
+                                  : (isDrawing ? '선택 필수 *' : '[사양도면 매핑 없음]'))
+                          }
+                          onChange={(e) => {
+                            setBomSearchTexts({ ...bomSearchTexts, [index]: e.target.value });
+                            setBomDropdownOpen({ ...bomDropdownOpen, [index]: true });
+                          }}
+                          onFocus={() => {
+                            setBomDropdownOpen({ ...bomDropdownOpen, [index]: true });
+                            setBomSearchTexts({ ...bomSearchTexts, [index]: '' });
+                          }}
+                          onBlur={() => {
+                            setTimeout(() => {
+                              setBomDropdownOpen(prev => ({ ...prev, [index]: false }));
+                            }, 300);
+                          }}
+                          style={{
+                            ...inputStyle,
+                            border: isDrawing && !bom.childDocumentId ? '1px solid #dc2626' : '1px solid #cbd5e1',
+                            backgroundColor: '#ffffff',
+                            cursor: 'text'
+                          }}
+                        />
+                        {bomDropdownOpen[index] && (
+                          <div style={{
+                            position: 'absolute',
+                            top: '100%',
+                            left: '8px',
+                            zIndex: 1000,
+                            width: 'calc(100% - 16px)',
+                            maxHeight: '180px',
+                            overflowY: 'auto',
+                            backgroundColor: '#ffffff',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: '6px',
+                            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                            marginTop: '2px'
+                          }}>
+                            {!isDrawing && (
+                              <div
+                                onMouseDown={() => {
+                                  handleBomChildDocChange(index, null);
+                                  setBomSearchTexts({ ...bomSearchTexts, [index]: '' });
+                                }}
+                                style={{
+                                  padding: '8px 12px',
+                                  cursor: 'pointer',
+                                  backgroundColor: '#f8fafc',
+                                  color: '#64748b',
+                                  fontSize: '12px',
+                                  borderBottom: '1px solid #cbd5e1',
+                                  fontWeight: '600'
+                                }}
+                              >
+                                [사양도면 매핑 없음]
+                              </div>
+                            )}
+                            {allDocs
+                              .filter(d => {
+                                const kw = (bomSearchTexts[index] || '').toLowerCase().trim();
+                                return d.docNumber.toLowerCase().includes(kw) || d.title.toLowerCase().includes(kw);
+                              })
+                              .map(doc => (
+                                <div
+                                  key={doc.documentId}
+                                  onMouseDown={() => {
+                                    handleBomChildDocChange(index, doc.documentId);
+                                    setBomSearchTexts({ ...bomSearchTexts, [index]: '' });
+                                  }}
+                                  style={{
+                                    padding: '8px 12px',
+                                    cursor: 'pointer',
+                                    borderBottom: '1px solid #f1f5f9',
+                                    fontSize: '12.5px',
+                                    textAlign: 'left'
+                                  }}
+                                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#eff6ff'}
+                                  onMouseLeave={(e) => e.currentTarget.style.backgroundColor = '#ffffff'}
+                                >
+                                  <strong style={{ color: '#2563eb' }}>{doc.docNumber}</strong>
+                                  <div style={{ color: '#64748b', fontSize: '11px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                    {doc.title.replace(/^\[.*?\]\s*/, '')}
+                                  </div>
+                                </div>
+                              ))}
+                            {allDocs.filter(d => {
+                              const kw = (bomSearchTexts[index] || '').toLowerCase().trim();
+                              return d.docNumber.toLowerCase().includes(kw) || d.title.toLowerCase().includes(kw);
+                            }).length === 0 && (
+                              <div style={{ padding: '12px', textAlign: 'center', color: '#94a3b8', fontSize: '12px' }}>
+                                일치하는 도면이 없습니다.
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ padding: '6px 8px' }}>
+                        <input
+                          type="text"
+                          required
+                          disabled={isDrawing}
+                          value={bom.itemCode}
+                          placeholder={isDrawing ? "도면 자동 연계" : "예: PN-90812"}
+                          onChange={(e) => handleBomChange(index, 'itemCode', e.target.value)}
+                          style={{ ...inputStyle, backgroundColor: isDrawing ? '#f1f5f9' : '#ffffff' }}
+                        />
+                      </td>
+                      <td style={{ padding: '6px 8px' }}>
+                        <input
+                          type="text"
+                          required
+                          disabled={isDrawing}
+                          value={bom.itemName}
+                          placeholder={isDrawing ? "도면명 자동 연계" : "예: 자동차용 튜브"}
+                          onChange={(e) => handleBomChange(index, 'itemName', e.target.value)}
+                          style={{ ...inputStyle, backgroundColor: isDrawing ? '#f1f5f9' : '#ffffff' }}
+                        />
+                      </td>
+                      <td style={{ padding: '6px 8px', textAlign: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveBomRow(index)}
+                          style={{ backgroundColor: '#dc2626', color: '#ffffff', border: 'none', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
+                        >
+                          ✕
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
                   <td colSpan={7} style={{ padding: '24px', textAlign: 'center', color: '#94a3b8' }}>
@@ -601,13 +924,61 @@ export const DrawingUploadForm: React.FC<DrawingUploadFormProps> = ({ onSuccessN
           </div>
         )}
 
-        <button
-          type="submit"
-          disabled={loading}
-          style={{ width: '100%', backgroundColor: editDocumentId ? '#059669' : stage === 'DEVELOPMENT' ? '#2563eb' : '#059669', color: '#ffffff', fontWeight: '700', fontSize: '15px', padding: '14px', borderRadius: '10px', border: 'none', cursor: 'pointer', marginBottom: '32px' }}
-        >
-          {loading ? '처리 진행 중...' : editDocumentId ? `💾 문서 ID #${editDocumentId} 수정 내용 저장` : stage === 'DEVELOPMENT' ? '📁 도면 파일 업로드 & 시제품 개발 도면(V1-1) 기안' : '📁 도면 파일 업로드 & 양산 확정 도면(V1) 배포'}
-        </button>
+        {editDocumentId && (
+          <div style={{ marginBottom: '20px', padding: '16px', backgroundColor: '#fff5f5', border: '1px solid #fecaca', borderRadius: '10px' }}>
+            <label style={{ ...labelStyle, color: '#991b1b' }}>⚠️ 도면 개정 수정 사유 * (필수 기입)</label>
+            <input 
+              type="text"
+              required
+              placeholder="예: 현대차 규격 변경에 따른 외경 치수 개정 반영"
+              value={changeReason}
+              onChange={(e) => setChangeReason(e.target.value)}
+              style={{ ...inputStyle, border: '1px solid #fecaca' }}
+            />
+          </div>
+        )}
+
+        <div style={{ display: 'flex', gap: '16px', marginBottom: '32px' }}>
+          <button
+            type="submit"
+            disabled={loading}
+            style={{ 
+              flex: docType === 'INTERNAL' && !editDocumentId ? 1 : 'none',
+              width: docType === 'INTERNAL' && !editDocumentId ? 'auto' : '100%', 
+              backgroundColor: editDocumentId ? '#059669' : stage === 'DEVELOPMENT' ? '#2563eb' : '#059669', 
+              color: '#ffffff', 
+              fontWeight: '700', 
+              fontSize: '15px', 
+              padding: '14px', 
+              borderRadius: '10px', 
+              border: 'none', 
+              cursor: 'pointer' 
+            }}
+          >
+            {loading ? '처리 진행 중...' : editDocumentId ? `💾 문서 ID #${editDocumentId} 수정 내용 저장` : stage === 'DEVELOPMENT' ? '📁 도면 파일 업로드 & 시제품 개발 도면(V1-1) 기안' : '📁 도면 파일 업로드 & 양산 확정 도면(V1) 배포'}
+          </button>
+          
+          {docType === 'INTERNAL' && !editDocumentId && (
+            <button
+              type="button"
+              onClick={handleInstantSubmit}
+              disabled={loading}
+              style={{
+                flex: 1,
+                backgroundColor: '#6366f1',
+                color: '#ffffff',
+                fontWeight: '700',
+                fontSize: '15px',
+                padding: '14px',
+                borderRadius: '10px',
+                border: 'none',
+                cursor: 'pointer'
+              }}
+            >
+              {loading ? '상신 처리 중...' : '📤 즉시 결재선 지정 & 상신 바로가기'}
+            </button>
+          )}
+        </div>
       </form>
 
       {/* 5. 폼 최하단: 백엔드 DB 연동 최신 정상 도면 미니 테이블 */}

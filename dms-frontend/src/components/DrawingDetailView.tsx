@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { getDocumentApi } from '../api/documentApi';
+import { getDocumentApi, getDocumentLogsApi } from '../api/documentApi';
 import type { DocumentResponse } from '../api/documentApi';
 import { RevisionUpModal } from './RevisionUpModal';
 
@@ -18,6 +18,7 @@ interface RevisionHistoryItem {
 }
 
 export const DrawingDetailView: React.FC<DrawingDetailViewProps> = ({ documentId = 811 }) => {
+  const [currentDocId, setCurrentDocId] = useState<number>(documentId);
   const [doc, setDoc] = useState<DocumentResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [isRevisionModalOpen, setIsRevisionModalOpen] = useState(false);
@@ -28,78 +29,107 @@ export const DrawingDetailView: React.FC<DrawingDetailViewProps> = ({ documentId
   // 도면 개정 히스토리 이력 타임라인 목록
   const [historyList, setHistoryList] = useState<RevisionHistoryItem[]>([]);
 
+  // 💡 URL 팝업 모드 여부 감별
+  const searchParams = new URLSearchParams(window.location.search);
+  const isPopup = searchParams.get('popup') === 'true';
+
   useEffect(() => {
-    const fetchDetail = async () => {
-      setLoading(true);
-      const targetId = documentId || 811;
-      
-      try {
-        const data = await getDocumentApi(targetId);
-        if (data && data.docNumber) {
-          setDoc(data);
-        } else {
-          throw new Error('Fallback');
-        }
-      } catch (err: any) {
-        // 백엔드 미연결/에러 시 안전 폴백
-        setDoc({
-          documentId: targetId,
-          docNumber: 'TB44-0073_A',
-          title: '[개발/시제품] TB44-0073_A 메인 전선 하네스',
-          docType: 'EXTERNAL',
-          approvalStatus: 'DRAFT',
-          lifecycleStatus: 'DEVELOPMENT',
-          fileStatus: 'UPLOADED',
-          version: 1,
-          partNumber: '미발급 (시제품 샘플 단계)',
-          partName: 'TB44-0073_A 파이프 하네스',
-          revision: 'V1-1',
-          cadType: 'PDF',
-          scale: '1:1',
-          presignedUploadUrl: `/api/v1/documents/${targetId}/file`,
-          bomList: [],
-          createdAt: '2026-07-21T15:25:00Z',
-          updatedAt: '2026-07-21T15:25:00Z'
-        });
-      } finally {
-        // 서버 실제 파일존재 유무 404 검증
-        try {
-          const fileCheckUrl = `/api/v1/documents/${targetId}/file`;
-          await axios.head(fileCheckUrl);
-          setHasFileOnServer(true);
-        } catch (fileErr) {
-          setHasFileOnServer(false);
-        }
-
-        setHistoryList([
-          {
-            version: 1,
-            revision: 'V1-1',
-            changeReason: `[최초 신규 등록] TB44-0073_A 거래처 수신 도면 기안 등록`,
-            author: '홍길동 수석연구원',
-            createdAt: new Date().toLocaleString(),
-            status: 'ACTIVE'
-          }
-        ]);
-        setLoading(false);
-      }
-    };
-
-    fetchDetail();
+    setCurrentDocId(documentId);
   }, [documentId]);
 
+  const fetchDetail = async () => {
+    setLoading(true);
+    const targetId = currentDocId || 811;
+    
+    try {
+      const data = await getDocumentApi(targetId);
+      if (data && data.docNumber) {
+        setDoc(data);
+        try {
+          const logs = await getDocumentLogsApi(targetId);
+          const histories = logs.map((log, idx) => {
+            let rev = 'V1-1';
+            let reasonClean = log.reason || '';
+            
+            if (log.reason && log.reason.startsWith('[')) {
+              const closeBracketIdx = log.reason.indexOf(']');
+              if (closeBracketIdx !== -1) {
+                rev = log.reason.substring(1, closeBracketIdx);
+                reasonClean = log.reason.substring(closeBracketIdx + 1).trim();
+              }
+            } else {
+              rev = log.actionType === 'CREATE' ? '개발V1-1' : `${data.revision}`;
+            }
+
+            const calculatedVersion = logs.length - idx;
+
+            return {
+              version: calculatedVersion,
+              revision: rev,
+              changeReason: reasonClean || (log.actionType === 'CREATE' ? '최초 신규 등록' : '도면 정보 수정'),
+              author: '홍길동 수석연구원',
+              createdAt: new Date(log.createdAt).toLocaleString(),
+              status: (idx === 0 ? 'ACTIVE' : 'SUPERSEDED') as 'ACTIVE' | 'SUPERSEDED',
+            };
+          });
+          setHistoryList(histories);
+        } catch (logErr) {
+          console.log('감사로그 수신 실패:', logErr);
+        }
+      } else {
+        throw new Error('Fallback');
+      }
+    } catch (err: any) {
+      // 백엔드 미연결/에러 시 안전 폴백
+      setDoc({
+        documentId: targetId,
+        docNumber: 'TB44-0073_A',
+        title: '[개발/시제품] TB44-0073_A 메인 전선 하네스',
+        docType: 'EXTERNAL',
+        approvalStatus: 'DRAFT',
+        lifecycleStatus: 'DEVELOPMENT',
+        fileStatus: 'UPLOADED',
+        version: 1,
+        partNumber: '미발급 (시제품 샘플 단계)',
+        partName: 'TB44-0073_A 파이프 하네스',
+        revision: 'V1-1',
+        cadType: 'PDF',
+        scale: '1:1',
+        presignedUploadUrl: `/api/v1/documents/${targetId}/file`,
+        bomList: [],
+        createdAt: '2026-07-21T15:25:00Z',
+        updatedAt: '2026-07-21T15:25:00Z'
+      });
+    } finally {
+      // 서버 실제 파일존재 유무 404 검증
+      try {
+        const fileCheckUrl = `/api/v1/documents/${targetId}/file`;
+        await axios.head(fileCheckUrl);
+        setHasFileOnServer(true);
+      } catch (fileErr) {
+        setHasFileOnServer(false);
+      }
+
+      setHistoryList(prev => prev.length > 0 ? prev : [
+        {
+          version: 1,
+          revision: 'V1-1',
+          changeReason: `[최초 신규 등록] TB44-0073_A 거래처 수신 도면 기안 등록`,
+          author: '홍길동 수석연구원',
+          createdAt: new Date().toLocaleString(),
+          status: 'ACTIVE'
+        }
+      ]);
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchDetail();
+  }, [currentDocId]);
+
   const handleSuccessRevision = (newDoc: DocumentResponse) => {
-    setDoc(newDoc);
-    const newHistory: RevisionHistoryItem = {
-      version: newDoc.version,
-      revision: newDoc.revision,
-      changeReason: `[최신 개정] ${newDoc.revision} 차수 개정 완료 (바이어 사양 변경 반영)`,
-      author: '홍길동 수석연구원',
-      createdAt: new Date().toLocaleString(),
-      status: 'ACTIVE'
-    };
-    const updatedHistories = historyList.map(h => ({ ...h, status: 'SUPERSEDED' as const }));
-    setHistoryList([newHistory, ...updatedHistories]);
+    fetchDetail();
   };
 
   const handleOpenPdfFile = () => {
@@ -109,6 +139,24 @@ export const DrawingDetailView: React.FC<DrawingDetailViewProps> = ({ documentId
     }
     const fileApiUrl = `/api/v1/documents/${doc?.documentId || 811}/file`;
     window.open(fileApiUrl, '_blank');
+  };
+
+  const handleOpenOldPdfFile = (version: number) => {
+    if (!hasFileOnServer) {
+      alert('해당 도면에는 백엔드/S3 저장소에 등록 보관된 파일이 없습니다.');
+      return;
+    }
+    const fileApiUrl = `/api/v1/documents/${doc?.documentId || 811}/file?version=${version}`;
+    window.open(fileApiUrl, '_blank');
+  };
+
+  const handleDownloadPdfFile = () => {
+    if (!hasFileOnServer) {
+      alert('해당 도면에는 백엔드/S3 저장소에 등록 보관된 파일이 없습니다.');
+      return;
+    }
+    const fileApiUrl = `/api/v1/documents/${doc?.documentId || 811}/file?download=true`;
+    window.location.href = fileApiUrl;
   };
 
   if (loading) {
@@ -142,7 +190,14 @@ export const DrawingDetailView: React.FC<DrawingDetailViewProps> = ({ documentId
             <h2 style={{ fontSize: '22px', fontWeight: '700', color: '#0f172a', margin: 0 }}>
               {doc?.title}
             </h2>
-            <span style={badgeStyle('#fef3c7', '#b45309')}>🧪 {doc?.revision} ({doc?.lifecycleStatus === 'MASS_PRODUCTION' ? '양산 단계' : '시제품 단계'})</span>
+            {(() => {
+              const isMass = (doc?.revision || '').startsWith('양산') || (doc?.title || '').includes('[양산확정]');
+              return (
+                <span style={badgeStyle(isMass ? '#dcfce7' : '#fef3c7', isMass ? '#15803d' : '#b45309')}>
+                  {isMass ? '🏭' : '🧪'} {doc?.revision} ({isMass ? '양산 단계' : '시제품 단계'})
+                </span>
+              );
+            })()}
             <span style={badgeStyle('#eff6ff', '#1d4ed8')}>{doc?.docType} 수신</span>
           </div>
           <p style={{ fontSize: '13px', color: '#64748b', marginTop: '6px', margin: 0 }}>
@@ -151,17 +206,19 @@ export const DrawingDetailView: React.FC<DrawingDetailViewProps> = ({ documentId
         </div>
 
         <div style={{ display: 'flex', gap: '10px' }}>
+          {!isPopup && (
+            <button
+              onClick={() => setIsRevisionModalOpen(true)}
+              style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', padding: '10px 18px', borderRadius: '8px', fontWeight: '700', fontSize: '13.5px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              🔄 도면 차수 개정 (Revision Up)
+            </button>
+          )}
           <button
-            onClick={() => setIsRevisionModalOpen(true)}
-            style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', padding: '10px 18px', borderRadius: '8px', fontWeight: '700', fontSize: '13.5px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
-          >
-            🔄 도면 차수 개정 (Revision Up)
-          </button>
-          <button
-            onClick={handleOpenPdfFile}
+            onClick={handleDownloadPdfFile}
             style={{ backgroundColor: hasFileOnServer ? '#059669' : '#94a3b8', color: '#ffffff', border: 'none', padding: '10px 18px', borderRadius: '8px', fontWeight: '700', fontSize: '13.5px', cursor: hasFileOnServer ? 'pointer' : 'not-allowed' }}
           >
-            📥 등록 도면 파일 열기 / 다운로드
+            📥 등록 도면 파일 다운로드
           </button>
         </div>
       </div>
@@ -226,38 +283,80 @@ export const DrawingDetailView: React.FC<DrawingDetailViewProps> = ({ documentId
               <span style={{ color: '#64748b' }}>축척 (Scale):</span>
               <span style={{ fontWeight: '600', color: '#1e293b' }}>{doc?.scale}</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ color: '#64748b' }}>결재 상태:</span>
-              <span style={badgeStyle('#fef3c7', '#b45309')}>{doc?.approvalStatus} (작성중)</span>
+              {doc?.approvalStatus === 'APPROVED' && (
+                <span style={badgeStyle('#dcfce7', '#15803d')}>🟢 승인완료 (APPROVED)</span>
+              )}
+              {doc?.approvalStatus === 'DRAFT' && (
+                <span style={badgeStyle('#fef3c7', '#b45309')}>🟡 작성중 (DRAFT)</span>
+              )}
+              {doc?.approvalStatus === 'UNDER_REVIEW' && (
+                <span style={badgeStyle('#eff6ff', '#1d4ed8')}>🔵 심사중 (UNDER_REVIEW)</span>
+              )}
+              {doc?.approvalStatus === 'REJECTED' && (
+                <span style={badgeStyle('#fef2f2', '#991b1b')}>🔴 반려됨 (REJECTED)</span>
+              )}
+              {!['APPROVED', 'DRAFT', 'UNDER_REVIEW', 'REJECTED'].includes(doc?.approvalStatus || '') && (
+                <span style={badgeStyle('#cbd5e1', '#475569')}>{doc?.approvalStatus}</span>
+              )}
             </div>
           </div>
         </div>
 
-        {/* SmartManager BOM 패널 */}
+        {/* 도면 계층 BOM 패널 */}
         <div style={{ backgroundColor: '#ffffff', padding: '20px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-          <h3 style={{ fontSize: '15px', fontWeight: '700', color: '#0f172a', marginBottom: '14px' }}>SmartManager 외부 BOM 명세</h3>
+          <h3 style={{ fontSize: '15px', fontWeight: '700', color: '#0f172a', marginBottom: '14px' }}>도면 계층(Drawing BOM) 다차원 구조</h3>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
             <thead>
               <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
-                <th style={{ padding: '8px' }}>시스템</th>
-                <th style={{ padding: '8px' }}>Item ID</th>
-                <th style={{ padding: '8px' }}>자재명</th>
-                <th style={{ padding: '8px' }}>수량</th>
+                <th style={{ padding: '8px', width: '120px' }}>BOM 성격</th>
+                <th style={{ padding: '8px' }}>도면/자재 코드</th>
+                <th style={{ padding: '8px' }}>도면/자재명</th>
+                <th style={{ padding: '8px', width: '110px', textAlign: 'center' }}>하위 이동</th>
               </tr>
             </thead>
             <tbody>
               {doc?.bomList && doc.bomList.length > 0 ? (
-                doc.bomList.map((bom, idx) => (
-                  <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                    <td style={{ padding: '8px' }}><span style={badgeStyle('#f0fdf4', '#15803d')}>{bom.itemSource || 'SmartManager'}</span></td>
-                    <td style={{ padding: '8px', fontFamily: 'monospace' }}>{bom.externalItemId || 'SM-MAT-101'}</td>
-                    <td style={{ padding: '8px', fontWeight: '600' }}>{bom.itemName}</td>
-                    <td style={{ padding: '8px', fontWeight: '700' }}>{bom.quantity} {bom.unit}</td>
-                  </tr>
-                ))
+                doc.bomList.map((bom, idx) => {
+                  const isDrawing = bom.externalItemId === 'LINK' || bom.childDocumentId !== undefined;
+                  const hasSpecMap = !isDrawing && bom.childDocumentId !== undefined;
+                  
+                  return (
+                    <tr key={idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '8px' }}>
+                        {isDrawing ? (
+                          <span style={badgeStyle('#eff6ff', '#1d4ed8')}>도면(공정품)</span>
+                        ) : hasSpecMap ? (
+                          <span style={badgeStyle('#f0fdf4', '#15803d')}>자재(사양매핑)</span>
+                        ) : (
+                          <span style={badgeStyle('#f1f5f9', '#475569')}>자재(원자재)</span>
+                        )}
+                      </td>
+                      <td style={{ padding: '8px', fontFamily: isDrawing ? 'monospace' : 'inherit', fontWeight: isDrawing ? '700' : 'normal', color: isDrawing ? '#2563eb' : 'inherit' }}>
+                        {bom.itemCode}
+                      </td>
+                      <td style={{ padding: '8px', fontWeight: '600' }}>
+                        {bom.itemName}
+                      </td>
+                      <td style={{ padding: '8px', textAlign: 'center' }}>
+                        {bom.childDocumentId ? (
+                          <button
+                            onClick={() => setCurrentDocId(bom.childDocumentId!)}
+                            style={{ backgroundColor: '#2563eb', color: '#ffffff', border: 'none', padding: '4px 8px', borderRadius: '4px', fontSize: '11.5px', fontWeight: '700', cursor: 'pointer' }}
+                          >
+                            🔍 도면 이동
+                          </button>
+                        ) : (
+                          <span style={{ color: '#94a3b8' }}>-</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
-                  <td colSpan={4} style={{ padding: '16px', textAlign: 'center', color: '#94a3b8' }}>등록된 BOM 자재가 없습니다.</td>
+                  <td colSpan={5} style={{ padding: '16px', textAlign: 'center', color: '#94a3b8' }}>등록된 BOM 하위 도면/자재 관계가 없습니다.</td>
                 </tr>
               )}
             </tbody>
@@ -296,7 +395,7 @@ export const DrawingDetailView: React.FC<DrawingDetailViewProps> = ({ documentId
                     {item.status === 'ACTIVE' ? (
                       <span style={badgeStyle('#dcfce7', '#15803d')}>🟢 현행 최신차수</span>
                     ) : (
-                      <button onClick={handleOpenPdfFile} style={{ backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '11.5px', cursor: 'pointer' }}>
+                       <button onClick={() => handleOpenOldPdfFile(item.version)} style={{ backgroundColor: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '11.5px', cursor: 'pointer' }}>
                         📦 구버전 도면 열기
                       </button>
                     )}

@@ -65,6 +65,12 @@ public class Document {
     @Column(name = "is_deleted", nullable = false)
     private Boolean isDeleted = false;
 
+    @Column(name = "description", length = 2000)
+    private String description;
+
+    @Column(name = "file_name", length = 255)
+    private String fileName;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

@@ -22,26 +22,57 @@ public class ApprovalController {
     private final ApprovalService approvalService;
     private final SseEmitterRepository sseEmitterRepository;
 
+    // 1. 결재 상신 API
     @PostMapping("/submit")
     public ApiResponse<List<ApprovalLineResponse>> submitApproval(@RequestBody ApprovalSubmitRequest request) {
-        log.info("REST Request to submit approval for document: {}", request.getDocumentId());
+        log.info("[API REST] 결재 기안 상신 요청 - Document ID: {}", request.getDocumentId());
         List<ApprovalLineResponse> responses = approvalService.submitApproval(request);
         return ApiResponse.success(responses);
     }
 
+    // 2. 결재 심사 처리 API (승인/반려)
     @PostMapping("/{approvalLineId}/action")
     public ApiResponse<ApprovalLineResponse> processApproval(
             @PathVariable("approvalLineId") Long approvalLineId,
             @RequestBody ApprovalActionRequest request) {
-        log.info("REST Request to process approval for line: {}", approvalLineId);
+        log.info("[API REST] 결재 심사 처리 요청 - Line ID: {}, Action User: {}", approvalLineId, request.getApproverId());
         ApprovalLineResponse response = approvalService.processApproval(approvalLineId, request);
         return ApiResponse.success(response);
     }
 
-    @GetMapping("/documents/{documentId}")
+    // 3. 기안 회수 API
+    @PostMapping("/documents/{documentId}/recall")
+    public ApiResponse<Void> recallApproval(
+            @PathVariable("documentId") Long documentId,
+            @RequestBody ApprovalRecallRequest request) {
+        log.info("[API REST] 기안 회수 요청 - Document ID: {}, Actor: {}", documentId, request.getActorId());
+        approvalService.recallApproval(documentId, request.getActorId(), request.getReason());
+        return ApiResponse.success(null);
+    }
+
+    // 4. 특정 문서의 결재선 조회 API
+    @GetMapping("/documents/{documentId}/lines")
     public ApiResponse<List<ApprovalLineResponse>> getApprovalLines(@PathVariable("documentId") Long documentId) {
-        log.info("REST Request to get approval lines for document: {}", documentId);
+        log.info("[API REST] 결재선 조회 요청 - Document ID: {}", documentId);
         List<ApprovalLineResponse> responses = approvalService.getApprovalLines(documentId);
+        return ApiResponse.success(responses);
+    }
+
+    // 5. 대결 위임 지정 API
+    @PostMapping("/{approvalLineId}/delegate")
+    public ApiResponse<ApprovalLineResponse> delegateApprovalLine(
+            @PathVariable("approvalLineId") Long approvalLineId,
+            @RequestBody ApprovalDelegateRequest request) {
+        log.info("[API REST] 대결 지정 요청 - Line ID: {}, Delegate: {}", approvalLineId, request.getDelegateUserId());
+        ApprovalLineResponse response = approvalService.delegateApprovalLine(approvalLineId, request);
+        return ApiResponse.success(response);
+    }
+
+    // 6. 내가 처리할 결재 대기 목록 조회 API
+    @GetMapping("/my-pending")
+    public ApiResponse<List<ApprovalLineResponse>> getMyPendingApprovals(@RequestParam("approverId") String approverId) {
+        log.info("[API REST] 결재 대기 목록 조회 요청 - User ID: {}", approverId);
+        List<ApprovalLineResponse> responses = approvalService.getMyPendingApprovals(approverId);
         return ApiResponse.success(responses);
     }
 

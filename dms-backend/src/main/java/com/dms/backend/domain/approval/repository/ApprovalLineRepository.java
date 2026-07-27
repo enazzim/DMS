@@ -8,5 +8,5 @@ import java.util.List;
 
 @Repository
 public interface ApprovalLineRepository extends JpaRepository<ApprovalLine, Long> {
-    List<ApprovalLine> findByDocument_DocumentIdOrderByStepSequenceAsc(Long documentId);
+    List<ApprovalLine> findByApprovalIdOrderByStepNoAsc(Long approvalId);
 }

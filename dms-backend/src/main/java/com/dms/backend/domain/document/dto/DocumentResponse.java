@@ -32,4 +32,8 @@ public class DocumentResponse {
     private List<DrawingBomDto> bomList;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private Boolean isDeleted;
+    private String fileName;
+    private Long authorId;
+    private String description;
 }

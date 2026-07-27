@@ -16,4 +16,21 @@ public class DrawingBomDto {
     private String itemSource;
     private BigDecimal quantity;
     private String unit;
+    private Long childDocumentId;
+    private String childDocNumber;
+    private String childTitle;
+    private Integer level;
+
+    public DrawingBomDto(String externalItemId, String itemCode, String itemName, String itemSource, BigDecimal quantity, String unit) {
+        this.externalItemId = externalItemId;
+        this.itemCode = itemCode;
+        this.itemName = itemName;
+        this.itemSource = itemSource;
+        this.quantity = quantity;
+        this.unit = unit;
+        this.childDocumentId = null;
+        this.childDocNumber = null;
+        this.childTitle = null;
+        this.level = null;
+    }
 }

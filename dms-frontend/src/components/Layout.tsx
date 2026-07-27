@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 
 interface LayoutProps {
   activeMenu: string;
@@ -7,6 +7,21 @@ interface LayoutProps {
 }
 
 export const Layout: React.FC<LayoutProps> = ({ activeMenu, onSelectMenu, children }) => {
+  const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    const handleResize = () => {
+      const mobile = window.innerWidth <= 768;
+      setIsMobile(mobile);
+      if (!mobile) {
+        setIsSidebarOpen(false); // 데스크톱 복귀 시 사이드바 열림 자동 초기화
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   const menuItems = [
     {
       category: '종합 대시보드',
@@ -57,39 +72,99 @@ export const Layout: React.FC<LayoutProps> = ({ activeMenu, onSelectMenu, childr
       return;
     }
     onSelectMenu(id);
+    setIsSidebarOpen(false); // 메뉴 클릭 시 모바일 사이드바 닫기
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100%', overflow: 'hidden', fontFamily: "'Inter', system-ui, -apple-system, sans-serif", backgroundColor: '#f8fafc' }}>
       
       {/* 1. 상단 헤더 바 (Top Header Bar) */}
-      <header style={{ height: '60px', backgroundColor: '#0f172a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 24px', boxShadow: '0 2px 8px rgba(0,0,0,0.15)', zIndex: 10 }}>
+      <header style={{ height: '60px', backgroundColor: '#0f172a', color: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', boxShadow: '0 2px 8px rgba(0,0,0,0.15)', zIndex: 10 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          {isMobile && (
+            <button
+              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#ffffff',
+                fontSize: '24px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '4px 8px',
+                marginRight: '4px'
+              }}
+            >
+              ☰
+            </button>
+          )}
           <div style={{ width: '32px', height: '32px', backgroundColor: '#2563eb', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold', fontSize: '18px' }}>
             D
           </div>
-          <span style={{ fontSize: '18px', fontWeight: '700', letterSpacing: '-0.5px' }}>DMS 결재문서도면 관리 시스템</span>
-          <span style={{ backgroundColor: '#1e293b', border: '1px solid #334155', color: '#38bdf8', fontSize: '11px', padding: '2px 8px', borderRadius: '12px', marginLeft: '8px' }}>
-            Agentic Harness v2026.7
+          <span style={{ fontSize: isMobile ? '15px' : '18px', fontWeight: '700', letterSpacing: '-0.5px' }}>
+            {isMobile ? 'DMS 시스템' : 'DMS 결재문서도면 관리 시스템'}
           </span>
+          {!isMobile && (
+            <span style={{ backgroundColor: '#1e293b', border: '1px solid #334155', color: '#38bdf8', fontSize: '11px', padding: '2px 8px', borderRadius: '12px', marginLeft: '8px' }}>
+              Agentic Harness v2026.7
+            </span>
+          )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px', fontSize: '13px', color: '#94a3b8' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', backgroundColor: '#1e293b', padding: '6px 12px', borderRadius: '20px' }}>
-            <span style={{ width: '8px', height: '8px', backgroundColor: '#22c55e', borderRadius: '50%' }}></span>
-            <span>시스템 정상 작동 중</span>
-          </div>
-          <div style={{ color: '#e2e8f0', fontWeight: '500' }}>
-            👤 홍길동 수석연구원 <span style={{ color: '#64748b', fontSize: '12px' }}>(설계기술팀)</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '8px' : '20px', fontSize: '13px', color: '#94a3b8' }}>
+          {!isMobile && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', backgroundColor: '#1e293b', padding: '6px 12px', borderRadius: '20px' }}>
+              <span style={{ width: '8px', height: '8px', backgroundColor: '#22c55e', borderRadius: '50%' }}></span>
+              <span>시스템 정상 작동 중</span>
+            </div>
+          )}
+          <div style={{ color: '#e2e8f0', fontWeight: '500', fontSize: isMobile ? '12px' : '13px' }}>
+            👤 {isMobile ? '홍길동 수석' : '홍길동 수석연구원'}
           </div>
         </div>
       </header>
 
       {/* 2단 및 3단 본문 레이아웃 (Main Container) */}
-      <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+      <div style={{ display: 'flex', flex: 1, overflow: 'hidden', position: 'relative' }}>
         
+        {/* 모바일용 반투명 백드롭 오버레이 */}
+        {isMobile && isSidebarOpen && (
+          <div 
+            onClick={() => setIsSidebarOpen(false)}
+            style={{
+              position: 'fixed',
+              top: '60px',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.4)',
+              backdropFilter: 'blur(2px)',
+              zIndex: 40,
+              transition: 'opacity 0.25s ease'
+            }}
+          />
+        )}
+
         {/* 2. 좌측 메뉴 사이드바 (Left Navigation Bar) */}
-        <aside style={{ width: '250px', backgroundColor: '#ffffff', borderRight: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', padding: '16px 12px', gap: '20px', overflowY: 'auto' }}>
+        <aside style={{ 
+          width: '250px', 
+          backgroundColor: '#ffffff', 
+          borderRight: '1px solid #e2e8f0', 
+          display: 'flex', 
+          flexDirection: 'column', 
+          padding: '16px 12px', 
+          gap: '20px', 
+          overflowY: 'auto',
+          position: isMobile ? 'fixed' : 'relative',
+          top: isMobile ? '60px' : '0',
+          left: isMobile ? (isSidebarOpen ? '0' : '-250px') : '0',
+          height: isMobile ? 'calc(100vh - 60px)' : 'auto',
+          zIndex: 50,
+          transition: 'left 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+          boxShadow: isMobile && isSidebarOpen ? '4px 0 16px rgba(15, 23, 42, 0.08)' : 'none'
+        }}>
           {menuItems.map((group, idx) => (
             <div key={idx}>
               <div style={{ fontSize: '11px', fontWeight: '700', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px', paddingLeft: '8px' }}>
@@ -135,7 +210,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeMenu, onSelectMenu, childr
         </aside>
 
         {/* 3. 우측 메인 개별 화면 영역 (Right Content Panel) */}
-        <main style={{ flex: 1, backgroundColor: '#f8fafc', overflowY: 'auto', padding: '20px' }}>
+        <main style={{ flex: 1, backgroundColor: '#f8fafc', overflowY: 'auto', padding: isMobile ? '12px' : '20px' }}>
           {children}
         </main>
       </div>

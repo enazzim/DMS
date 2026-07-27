@@ -14,4 +14,5 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
     Optional<Document> findByDocNumber(String docNumber);
     List<Document> findByApprovalStatus(ApprovalStatus status);
     List<Document> findByLifecycleStatus(LifecycleStatus status);
+    List<Document> findByDocNumberStartingWithOrderByDocNumberDesc(String prefix);
 }

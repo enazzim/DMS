@@ -45,4 +45,65 @@ public class ExternalBomController {
 
         return ApiResponse.success(results);
     }
+
+    @GetMapping("/bom-tree")
+    public ApiResponse<List<DrawingBomDto>> getSmartManagerBomTree(
+            @RequestParam(value = "docNumber", required = false, defaultValue = "") String docNumber) {
+        
+        log.info("[SSO SmartManager REST API] 도면번호 기준 정전개 트리 조회 - DocNumber: {}", docNumber);
+
+        List<DrawingBomDto> results = new ArrayList<>();
+        
+        results.add(DrawingBomDto.builder()
+                .level(1)
+                .externalItemId("SM-MAT-101")
+                .itemCode("WIRE-0.5SQ-RED")
+                .itemName("자동차용 전선 0.5SQ Red")
+                .itemSource("SmartManager")
+                .quantity(BigDecimal.ONE)
+                .unit("EA")
+                .build());
+
+        results.add(DrawingBomDto.builder()
+                .level(1)
+                .externalItemId("SM-C-990")
+                .itemCode("CONN-HEADER-12P")
+                .itemName("12핀 헤더 커넥터")
+                .itemSource("SmartManager")
+                .quantity(BigDecimal.ONE)
+                .unit("EA")
+                .build());
+
+        results.add(DrawingBomDto.builder()
+                .level(1)
+                .externalItemId("LINK")
+                .itemCode("TB44-0073_B")
+                .itemName("[개발/시제품] TB44-0073_B 서브 전선 하네스")
+                .itemSource("DMS")
+                .quantity(BigDecimal.ONE)
+                .unit("EA")
+                .build());
+
+        results.add(DrawingBomDto.builder()
+                .level(2)
+                .externalItemId("SM-TERM-01")
+                .itemCode("TERM-FEMALE-0.5")
+                .itemName("암 단자 터미널 0.5")
+                .itemSource("SmartManager")
+                .quantity(BigDecimal.ONE)
+                .unit("EA")
+                .build());
+
+        results.add(DrawingBomDto.builder()
+                .level(2)
+                .externalItemId("SM-TUBE-20")
+                .itemCode("TUBE-PVC-20MM")
+                .itemName("난연 PVC 보호 튜브 20mm")
+                .itemSource("SmartManager")
+                .quantity(BigDecimal.ONE)
+                .unit("EA")
+                .build());
+
+        return ApiResponse.success(results);
+    }
 }

@@ -7,6 +7,10 @@ export interface DrawingBomDto {
   itemSource?: string;
   quantity: number;
   unit: string;
+  childDocumentId?: number;
+  childDocNumber?: string;
+  childTitle?: string;
+  level?: number;
 }
 
 export interface DocumentCreateRequest {
@@ -15,11 +19,15 @@ export interface DocumentCreateRequest {
   docType: 'INTERNAL' | 'EXTERNAL';
   authorId?: number;
   partNumber?: string;
-  partName: string;
-  revision: string;
-  cadType: string;
-  scale: string;
-  bomList: DrawingBomDto[];
+  partName?: string;
+  revision?: string;
+  cadType?: string;
+  scale?: string;
+  bomList?: DrawingBomDto[];
+  changeReason?: string;
+  description?: string;
+  fileName?: string;
+  formType?: string;
 }
 
 export interface DocumentResponse {
@@ -32,14 +40,18 @@ export interface DocumentResponse {
   fileStatus: string;
   version: number;
   partNumber?: string;
-  partName: string;
-  revision: string;
-  cadType: string;
-  scale: string;
+  partName?: string;
+  revision?: string;
+  cadType?: string;
+  scale?: string;
   presignedUploadUrl?: string;
-  bomList: DrawingBomDto[];
+  bomList?: DrawingBomDto[];
   createdAt: string;
   updatedAt: string;
+  isDeleted?: boolean;
+  fileName?: string;
+  authorId?: number;
+  description?: string;
 }
 
 const API_BASE_URL = '/api/v1/documents';
@@ -58,6 +70,10 @@ export const deleteDocumentApi = async (documentId: number): Promise<void> => {
   await axios.delete(`${API_BASE_URL}/${documentId}`);
 };
 
+export const restoreDocumentApi = async (documentId: number): Promise<void> => {
+  await axios.post(`${API_BASE_URL}/${documentId}/restore`);
+};
+
 /**
  * SSO 토큰 기반 SmartManager REST API 연동 자재 마스터 검색
  */
@@ -68,4 +84,32 @@ export const searchSmartManagerBomsApi = async (keyword: string): Promise<Drawin
     headers: { Authorization: `Bearer ${ssoToken}` }
   });
   return response.data?.data || response.data;
+};
+
+export const searchSmartManagerBomTreeApi = async (docNumber: string): Promise<DrawingBomDto[]> => {
+  const ssoToken = 'MOCK_SSO_BEARER_TOKEN_2026';
+  const response = await axios.get('/api/v1/external/smartmanager/bom-tree', {
+    params: { docNumber },
+    headers: { Authorization: `Bearer ${ssoToken}` }
+  });
+  return response.data?.data || response.data || [];
+};
+
+export interface DocumentAuditLog {
+  id: number;
+  documentId: number;
+  actionType: string;
+  actorId: number;
+  reason: string;
+  createdAt: string;
+}
+
+export const getDocumentLogsApi = async (documentId: number): Promise<DocumentAuditLog[]> => {
+  const response = await axios.get(`${API_BASE_URL}/${documentId}/logs`);
+  return response.data?.data || response.data;
+};
+
+export const getAllDocumentsApi = async (): Promise<DocumentResponse[]> => {
+  const response = await axios.get(API_BASE_URL);
+  return response.data?.data || response.data || [];
 };

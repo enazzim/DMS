@@ -26,6 +26,10 @@ public class DrawingBom {
     @JoinColumn(name = "document_id", nullable = false)
     private Document document;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "child_document_id")
+    private Document childDocument; // 하위 공정품 또는 원자재 사양 도면 링크
+
     @Column(name = "external_item_id", length = 100)
     private String externalItemId; // 외부 ERP/PLM 시스템의 Item 고유 ID 참조
 

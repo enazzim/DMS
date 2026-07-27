@@ -25,4 +25,9 @@ public class DocumentCreateRequest {
 
     // 외부 BOM 항목들
     private List<DrawingBomDto> bomList;
+    
+    private String changeReason;
+    private String description;
+    private String fileName;
+    private String formType;
 }

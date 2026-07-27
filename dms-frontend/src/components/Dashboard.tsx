@@ -4,6 +4,15 @@ type RoleType = 'EXECUTIVE' | 'PROCUREMENT' | 'PRODUCTION' | 'QUALITY' | 'ENGINE
 
 export const Dashboard: React.FC = () => {
   const [selectedRole, setSelectedRole] = useState<RoleType>('EXECUTIVE');
+  const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth <= 768 : false);
+
+  React.useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth <= 768);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   const cardStyle: React.CSSProperties = {
     backgroundColor: '#ffffff',
@@ -26,7 +35,7 @@ export const Dashboard: React.FC = () => {
   return (
     <div style={{ width: '100%' }}>
       {/* 상단 테스트용 권한 콤보박스 헤더 */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', backgroundColor: '#ffffff', padding: '20px 24px', borderRadius: '16px', border: '1px solid #e2e8f0' }}>
+      <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile ? 'flex-start' : 'center', marginBottom: '24px', backgroundColor: '#ffffff', padding: '20px 24px', borderRadius: '16px', border: '1px solid #e2e8f0', gap: isMobile ? '16px' : '0' }}>
         <div>
           <h2 style={{ fontSize: '22px', fontWeight: '700', color: '#0f172a', margin: 0 }}>
             부서/권한별 맞춤 대시보드
@@ -37,12 +46,13 @@ export const Dashboard: React.FC = () => {
         </div>
 
         {/* 권한 스위칭 콤보박스 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569' }}>[테스트] 접속 권한 선택:</label>
+        <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'flex-start' : 'center', gap: '10px', width: isMobile ? '100%' : 'auto' }}>
+          <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569', whiteSpace: 'nowrap' }}>[테스트] 접속 권한 선택:</label>
           <select
             value={selectedRole}
             onChange={(e) => setSelectedRole(e.target.value as RoleType)}
             style={{
+              width: isMobile ? '100%' : 'auto',
               padding: '10px 16px',
               borderRadius: '10px',
               border: '2px solid #2563eb',
@@ -69,7 +79,7 @@ export const Dashboard: React.FC = () => {
       ======================================================== */}
       {selectedRole === 'EXECUTIVE' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, 1fr)', gap: '16px' }}>
             <div style={cardStyle}>
               <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>전사 결재 대기건</div>
               <div style={{ fontSize: '28px', fontWeight: '800', color: '#dc2626', margin: '8px 0' }}>3 건</div>
@@ -92,10 +102,11 @@ export const Dashboard: React.FC = () => {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1.6fr 1fr', gap: '20px' }}>
             <div style={cardStyle}>
               <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#0f172a', marginBottom: '16px' }}>👑 임원 전용: 전사 결재 진행 현황</h3>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: isMobile ? '500px' : 'auto' }}>
                 <thead>
                   <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
                     <th style={{ padding: '8px' }}>도면 번호</th>
@@ -119,6 +130,7 @@ export const Dashboard: React.FC = () => {
                   </tr>
                 </tbody>
               </table>
+              </div>
             </div>
 
             <div style={cardStyle}>
@@ -153,7 +165,7 @@ export const Dashboard: React.FC = () => {
       ======================================================== */}
       {selectedRole === 'PROCUREMENT' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, 1fr)', gap: '16px' }}>
             <div style={cardStyle}>
               <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>SmartManager 미발주 BOM</div>
               <div style={{ fontSize: '28px', fontWeight: '800', color: '#dc2626', margin: '8px 0' }}>8 개</div>
@@ -178,7 +190,8 @@ export const Dashboard: React.FC = () => {
 
           <div style={cardStyle}>
             <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#0f172a', marginBottom: '16px' }}>🛒 구매팀 전용: SmartManager 자재 발주 및 변동 대장</h3>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: isMobile ? '600px' : 'auto' }}>
               <thead>
                 <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
                   <th style={{ padding: '8px' }}>도면번호</th>
@@ -207,14 +220,15 @@ export const Dashboard: React.FC = () => {
             </table>
           </div>
         </div>
-      )}
+      </div>
+    )}
 
       {/* ========================================================
           3. 🏭 생산 / 현장부서 (Production View)
       ======================================================== */}
       {selectedRole === 'PRODUCTION' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, 1fr)', gap: '16px' }}>
             <div style={cardStyle}>
               <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>오늘 현장 배포 도면 (ACTIVE)</div>
               <div style={{ fontSize: '28px', fontWeight: '800', color: '#2563eb', margin: '8px 0' }}>42 건</div>
@@ -239,7 +253,8 @@ export const Dashboard: React.FC = () => {
 
           <div style={cardStyle}>
             <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#0f172a', marginBottom: '16px' }}>🏭 생산팀 전용: 생산 라인별 최신 작업 도면 대장</h3>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: isMobile ? '550px' : 'auto' }}>
               <thead>
                 <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
                   <th style={{ padding: '8px' }}>생산 라인</th>
@@ -261,14 +276,15 @@ export const Dashboard: React.FC = () => {
             </table>
           </div>
         </div>
-      )}
+      </div>
+    )}
 
       {/* ========================================================
           4. 🔬 품질보증 / QA부서 (Quality View)
       ======================================================== */}
       {selectedRole === 'QUALITY' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, 1fr)', gap: '16px' }}>
             <div style={cardStyle}>
               <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>품질 사유 도면 반려건</div>
               <div style={{ fontSize: '28px', fontWeight: '800', color: '#dc2626', margin: '8px 0' }}>2 건</div>
@@ -293,15 +309,16 @@ export const Dashboard: React.FC = () => {
 
           <div style={cardStyle}>
             <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#0f172a', marginBottom: '16px' }}>🔬 품질팀 전용: 도면 반려 사유 및 검사 대장</h3>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-              <thead>
-                <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
-                  <th style={{ padding: '8px' }}>도면번호</th>
-                  <th style={{ padding: '8px' }}>도면명</th>
-                  <th style={{ padding: '8px' }}>품질 심사 상태</th>
-                  <th style={{ padding: '8px' }}>반려/검토 사유</th>
-                </tr>
-              </thead>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: isMobile ? '550px' : 'auto' }}>
+                <thead>
+                  <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
+                    <th style={{ padding: '8px' }}>도면번호</th>
+                    <th style={{ padding: '8px' }}>도면명</th>
+                    <th style={{ padding: '8px' }}>품질 심사 상태</th>
+                    <th style={{ padding: '8px' }}>반려/검토 사유</th>
+                  </tr>
+                </thead>
               <tbody>
                 <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
                   <td style={{ padding: '10px 8px', fontWeight: '600' }}>DWG-2026-QA-01</td>
@@ -313,16 +330,17 @@ export const Dashboard: React.FC = () => {
             </table>
           </div>
         </div>
-      )}
+      </div>
+    )}
 
       {/* ========================================================
           5. 📐 설계 / 관리부서 (Engineering View)
       ======================================================== */}
       {selectedRole === 'ENGINEERING' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(4, 1fr)', gap: '16px' }}>
             <div style={cardStyle}>
-              <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>결재 진행 중 도면 (맨 좌측)</div>
+              <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600' }}>결재 진행 중 도면</div>
               <div style={{ fontSize: '28px', fontWeight: '800', color: '#d97706', margin: '8px 0' }}>3 건</div>
               <span style={badgeStyle('#fef3c7', '#b45309')}>2차 승인자 심사 진행중</span>
             </div>
@@ -345,7 +363,8 @@ export const Dashboard: React.FC = () => {
 
           <div style={cardStyle}>
             <h3 style={{ fontSize: '16px', fontWeight: '700', color: '#0f172a', marginBottom: '16px' }}>📐 설계팀 전용: 내 기안 도면 결재선 진행 현황</h3>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', minWidth: isMobile ? '550px' : 'auto' }}>
               <thead>
                 <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
                   <th style={{ padding: '8px' }}>도면번호</th>
@@ -365,7 +384,8 @@ export const Dashboard: React.FC = () => {
             </table>
           </div>
         </div>
-      )}
+      </div>
+    )}
     </div>
   );
 };
